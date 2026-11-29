@@ -40,9 +40,13 @@ public class AuthService {
         if (userService.existsByEmail(request.getEmail())) {
             throw new IllegalArgumentException("Email already in use");
         }
+        if (userService.existsByUsername(request.getUsername().trim())) {
+            throw new IllegalArgumentException("Username already in use");
+        }
 
         User user = new User();
         user.setName(request.getName());
+        user.setUsername(request.getUsername().trim().toLowerCase(java.util.Locale.ROOT));
         user.setEmail(request.getEmail());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user = userService.save(user);

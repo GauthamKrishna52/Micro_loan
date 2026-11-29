@@ -9,5 +9,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByEmail(String email);
     boolean existsByEmail(String email);
-    List<User> findTop20ByNameContainingIgnoreCaseAndEmailNotOrderByNameAsc(String name, String email);
+    boolean existsByUsernameIgnoreCase(String username);
+    List<User> findTop20ByUsernameContainingIgnoreCaseOrEmailContainingIgnoreCaseOrNameContainingIgnoreCaseOrderByUsernameAsc(
+            String username, String email, String name);
 }

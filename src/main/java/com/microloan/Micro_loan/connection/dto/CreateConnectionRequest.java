@@ -1,7 +1,7 @@
 package com.microloan.Micro_loan.connection.dto;
 
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.util.UUID;
 
-public record CreateConnectionRequest(@NotBlank @Email String email) {
+public record CreateConnectionRequest(@NotNull UUID userId) {
 }

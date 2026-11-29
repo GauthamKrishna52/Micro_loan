@@ -32,7 +32,7 @@ public class ConnectionController {
     @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.CREATED)
     public ConnectionRequestResponse sendRequest(Authentication authentication,
                                                  @Valid @RequestBody CreateConnectionRequest request) {
-        return ConnectionRequestResponse.from(connectionService.sendRequest(currentEmail(authentication), request.email()));
+        return ConnectionRequestResponse.from(connectionService.sendRequest(currentEmail(authentication), request.userId()));
     }
 
     @GetMapping("/requests/incoming")

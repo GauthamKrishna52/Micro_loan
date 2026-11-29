@@ -199,11 +199,11 @@ public class BalanceSnapshotService {
             UUID parentId = parentByUser.get(childId);
             BigDecimal subtreeNet = subtreeNets.get(childId);
             if (subtreeNet.signum() < 0) {
-                suggestions.add(new SuggestedPayment(childId, members.get(childId).getName(),
-                        parentId, members.get(parentId).getName(), subtreeNet.abs()));
-            } else if (subtreeNet.signum() > 0) {
                 suggestions.add(new SuggestedPayment(parentId, members.get(parentId).getName(),
-                        childId, members.get(childId).getName(), subtreeNet));
+                        childId, members.get(childId).getName(), subtreeNet.abs()));
+            } else if (subtreeNet.signum() > 0) {
+                suggestions.add(new SuggestedPayment(childId, members.get(childId).getName(),
+                        parentId, members.get(parentId).getName(), subtreeNet));
             }
             subtreeNets.merge(parentId, subtreeNet, BigDecimal::add);
         }

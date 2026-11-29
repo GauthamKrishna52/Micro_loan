@@ -31,13 +31,19 @@ public class UserService implements UserDetailsService {
         return userRepository.existsByEmail(email);
     }
 
+    public boolean existsByUsername(String username) {
+        return userRepository.existsByUsernameIgnoreCase(username);
+    }
+
     public User findByEmail(String email) {
         return userRepository.findByEmail(email).orElse(null);
     }
 
     public User getProfile(String email) {
-        return userRepository.findByEmail(email)
+        User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        ensureUsername(user);
+        return user;
     }
 
     public User updateProfile(String email, String name) {
@@ -50,7 +56,23 @@ public class UserService implements UserDetailsService {
     }
 
     public List<User> search(String query, String currentEmail) {
-        return userRepository.findTop20ByNameContainingIgnoreCaseAndEmailNotOrderByNameAsc(query, currentEmail);
+        String normalized = query.trim();
+        List<User> matches = userRepository.findTop20ByUsernameContainingIgnoreCaseOrEmailContainingIgnoreCaseOrNameContainingIgnoreCaseOrderByUsernameAsc(
+                        normalized, normalized, normalized)
+                .stream()
+                .filter(user -> !user.getEmail().equalsIgnoreCase(currentEmail))
+                .toList();
+        matches.forEach(this::ensureUsername);
+        return matches.stream().limit(20).toList();
+    }
+
+    private void ensureUsername(User user) {
+        if (user.getUsername() == null || user.getUsername().isBlank()) {
+            if (user.getId() == null) return;
+            String base = "user_" + user.getId().toString().replace("-", "").substring(0, 12);
+            user.setUsername(base);
+            userRepository.save(user);
+        }
     }
 
     @Override

@@ -103,7 +103,8 @@ public class MoneyTransactionService {
         MoneyTransaction confirmed = transactionRepository.save(transaction);
         if (confirmed.getVisibility() == Visibility.SHARED) {
             transactionRepository.flush();
-            balanceSnapshotService.refreshForUser(confirmed.getPayer().getId());
+            balanceSnapshotService.refreshComponentsFor(List.of(
+                    confirmed.getPayer().getId(), confirmed.getRecipient().getId()));
         }
         return confirmed;
     }

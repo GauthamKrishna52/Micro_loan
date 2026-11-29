@@ -54,6 +54,6 @@ public class UserController {
     }
 
     private static ProfileResponse toResponse(User user) {
-        return new ProfileResponse(user.getId(), user.getName(), user.getCreatedAt());
+        return new ProfileResponse(user.getId(), user.getUsername(), user.getName(), user.getCreatedAt());
     }
 }

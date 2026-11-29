@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.microloan.Micro_loan.user.entity.User;
 import com.microloan.Micro_loan.user.repository.UserRepository;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -39,7 +40,7 @@ class UserProfileServiceTests {
         assertEquals("Alicia", result.getName());
         assertEquals("alice@example.com", result.getEmail());
         assertNotNull(result.getPassword());
-        verify(repository).save(user);
+        verify(repository, org.mockito.Mockito.times(2)).save(user);
     }
 
     @Test
@@ -51,6 +52,7 @@ class UserProfileServiceTests {
 
     private static User user(String email, String name) {
         User user = new User();
+        user.setId(UUID.nameUUIDFromBytes(email.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         user.setEmail(email);
         user.setName(name);
         user.setPassword("hashed");

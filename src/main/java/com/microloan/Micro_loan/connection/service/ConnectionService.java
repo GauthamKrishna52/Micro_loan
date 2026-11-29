@@ -34,9 +34,10 @@ public class ConnectionService {
         this.balanceSnapshotService = balanceSnapshotService;
     }
 
-    public ConnectionRequest sendRequest(String requesterEmail, String recipientEmail) {
+    public ConnectionRequest sendRequest(String requesterEmail, UUID recipientId) {
         User requester = findUser(requesterEmail);
-        User recipient = findUser(recipientEmail);
+        User recipient = userRepository.findById(recipientId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         if (requester.getId().equals(recipient.getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot send a connection request to yourself");
         }
