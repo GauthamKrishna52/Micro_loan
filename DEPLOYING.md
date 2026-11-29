@@ -14,6 +14,7 @@ The API runs as a Docker web service and connects to a separate Render Postgres 
    | `SPRING_DATASOURCE_USERNAME` | The database's generated application username |
    | `SPRING_DATASOURCE_PASSWORD` | The database's generated password; mark it secret |
    | `JWT_SECRET` | A newly generated random value of at least 32 characters; mark it secret |
+   | `GOOGLE_OAUTH_WEB_CLIENT_ID` | The OAuth 2.0 **Web application** client ID; used as the allowed audience when verifying Google ID tokens |
    | `APP_COOKIE_SECURE` | `true` |
    | `APP_COOKIE_PATH` | `/api/auth` |
    | `SPRING_JPA_SHOW_SQL` | `false` |

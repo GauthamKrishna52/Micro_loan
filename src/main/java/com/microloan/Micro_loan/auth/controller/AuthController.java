@@ -2,6 +2,7 @@ package com.microloan.Micro_loan.auth.controller;
 
 import com.microloan.Micro_loan.auth.dto.AuthenticationResponse;
 import com.microloan.Micro_loan.auth.dto.LoginRequest;
+import com.microloan.Micro_loan.auth.dto.GoogleLoginRequest;
 import com.microloan.Micro_loan.auth.dto.RegisterRequest;
 import com.microloan.Micro_loan.auth.entity.RefreshToken;
 import com.microloan.Micro_loan.auth.service.AuthService;
@@ -72,6 +73,21 @@ public class AuthController {
             return ResponseEntity.ok(authResponse);
         } catch (Exception ex) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
+        }
+    }
+
+    @PostMapping("/google")
+    public ResponseEntity<?> googleLogin(@Valid @RequestBody GoogleLoginRequest request,
+                                         HttpServletResponse response) {
+        try {
+            AuthenticationResponse authResponse = authService.authenticateWithGoogle(request.idToken(), request.username());
+            addRefreshTokenCookie(response, authResponse.getRefreshToken());
+            authResponse.setRefreshToken(null);
+            return ResponseEntity.ok(authResponse);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ex.getMessage());
         }
     }
 

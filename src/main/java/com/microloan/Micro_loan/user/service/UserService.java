@@ -39,6 +39,10 @@ public class UserService implements UserDetailsService {
         return userRepository.findByEmail(email).orElse(null);
     }
 
+    public User findByGoogleSubject(String googleSubject) {
+        return userRepository.findByGoogleSubject(googleSubject).orElse(null);
+    }
+
     public User getProfile(String email) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
