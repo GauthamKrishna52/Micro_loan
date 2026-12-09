@@ -36,7 +36,7 @@ class UserProfileServiceTests {
         User user = user("alice@example.com", "Alice");
         when(repository.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
         when(repository.save(user)).thenReturn(user);
-        User result = service.updateProfile("alice@example.com", "Alicia");
+        User result = service.updateProfile("alice@example.com", "Alicia", null);
         assertEquals("Alicia", result.getName());
         assertEquals("alice@example.com", result.getEmail());
         assertNotNull(result.getPassword());
