@@ -28,13 +28,13 @@ public class UserController {
 
     @GetMapping("/me")
     public ProfileResponse getMe(Authentication authentication) {
-        return toResponse(userService.getProfile(currentEmail(authentication)));
+        return toResponse(userService.getProfile(currentEmail(authentication)), true);
     }
 
-    /** PUT performs a full profile update for the permitted profile field, name. */
+    /** PUT updates the permitted profile fields. */
     @PutMapping("/me")
     public ProfileResponse updateMe(Authentication authentication, @Valid @RequestBody ProfileUpdateRequest request) {
-        return toResponse(userService.updateProfile(currentEmail(authentication), request.name().trim()));
+        return toResponse(userService.updateProfile(currentEmail(authentication), request.name().trim(), request.upiId()), true);
     }
 
     @GetMapping("/search")
@@ -43,7 +43,8 @@ public class UserController {
         if (normalized.isBlank() || normalized.length() > 80) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query must contain 1 to 80 characters");
         }
-        return userService.search(normalized, currentEmail(authentication)).stream().map(UserController::toResponse).toList();
+        return userService.search(normalized, currentEmail(authentication)).stream()
+                .map(user -> toResponse(user, false)).toList();
     }
 
     private static String currentEmail(Authentication authentication) {
@@ -53,7 +54,8 @@ public class UserController {
         return authentication.getName();
     }
 
-    private static ProfileResponse toResponse(User user) {
-        return new ProfileResponse(user.getId(), user.getUsername(), user.getName(), user.getCreatedAt());
+    private static ProfileResponse toResponse(User user, boolean includeUpiId) {
+        return new ProfileResponse(user.getId(), user.getUsername(), user.getName(),
+                includeUpiId ? user.getUpiId() : null, user.getCreatedAt());
     }
 }

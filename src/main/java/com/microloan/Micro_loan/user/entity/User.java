@@ -27,6 +27,9 @@ public class User {
     @Column(name = "google_subject", unique = true, length = 255)
     private String googleSubject;
 
+    @Column(name = "upi_id", length = 191)
+    private String upiId;
+
     @Column(nullable = false, unique = true)
     private String email;
 
@@ -77,6 +80,10 @@ public class User {
     public String getGoogleSubject() { return googleSubject; }
 
     public void setGoogleSubject(String googleSubject) { this.googleSubject = googleSubject; }
+
+    public String getUpiId() { return upiId; }
+
+    public void setUpiId(String upiId) { this.upiId = upiId; }
 
     public String getEmail() {
         return email;

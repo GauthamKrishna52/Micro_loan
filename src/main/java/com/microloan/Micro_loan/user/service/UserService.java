@@ -5,6 +5,7 @@ import com.microloan.Micro_loan.user.repository.UserRepository;
 import jakarta.transaction.Transactional;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -50,10 +51,13 @@ public class UserService implements UserDetailsService {
         return user;
     }
 
-    public User updateProfile(String email, String name) {
+    public User updateProfile(String email, String name, String upiId) {
         User user = getProfile(email);
-        if (!user.getName().equals(name)) {
+        String normalizedUpiId = upiId == null || upiId.isBlank()
+                ? null : upiId.trim().toLowerCase(Locale.ROOT);
+        if (!user.getName().equals(name) || !java.util.Objects.equals(user.getUpiId(), normalizedUpiId)) {
             user.setName(name);
+            user.setUpiId(normalizedUpiId);
             return userRepository.save(user);
         }
         return user;
