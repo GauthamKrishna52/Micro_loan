@@ -9,12 +9,12 @@ public record MoneyTransactionResponse(UUID id, UUID payerId, String payerName, 
                                        UUID recipientId, String recipientName, String recipientEmail,
                                        BigDecimal amount, String currency, String note,
                                        MoneyTransaction.Visibility visibility, MoneyTransaction.Origin origin,
-                                       MoneyTransaction.Status status, Instant createdAt, Instant updatedAt) {
+                                       MoneyTransaction.Status status, Instant createdAt, Instant updatedAt, UUID loanId, boolean trackedLoan) {
     public static MoneyTransactionResponse from(MoneyTransaction transaction) {
         return new MoneyTransactionResponse(transaction.getId(),
                 transaction.getPayer().getId(), transaction.getPayer().getName(), transaction.getPayer().getEmail(),
                 transaction.getRecipient().getId(), transaction.getRecipient().getName(), transaction.getRecipient().getEmail(),
                 transaction.getAmount(), transaction.getCurrency(), transaction.getNote(), transaction.getVisibility(),
-                transaction.getOrigin(), transaction.getStatus(), transaction.getCreatedAt(), transaction.getUpdatedAt());
+                transaction.getOrigin(), transaction.getStatus(), transaction.getCreatedAt(), transaction.getUpdatedAt(), transaction.getLoanId(), transaction.isTrackedLoan());
     }
 }

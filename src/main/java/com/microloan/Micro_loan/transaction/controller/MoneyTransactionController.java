@@ -43,6 +43,20 @@ public class MoneyTransactionController {
                 request.otherUserEmail(), request.amount(), request.currency(), request.note(), request.incognito()));
     }
 
+    public record RepaymentRequest(
+            @jakarta.validation.constraints.NotNull
+            @jakarta.validation.constraints.DecimalMin("0.01")
+            @jakarta.validation.constraints.Digits(integer = 17, fraction = 2)
+            java.math.BigDecimal amount) {}
+
+    @PostMapping("/{transactionId}/repayments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MoneyTransactionResponse repay(Authentication authentication, @PathVariable UUID transactionId,
+                                           @Valid @RequestBody RepaymentRequest request) {
+        return MoneyTransactionResponse.from(transactionService.repay(
+                currentEmail(authentication), transactionId, request.amount()));
+    }
+
     @GetMapping("/requests/incoming")
     public List<MoneyTransactionResponse> incomingRequests(Authentication authentication) {
         return transactionService.incomingRequests(currentEmail(authentication)).stream()

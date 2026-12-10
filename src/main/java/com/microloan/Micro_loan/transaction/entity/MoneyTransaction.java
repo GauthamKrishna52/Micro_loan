@@ -29,6 +29,19 @@ public class MoneyTransaction {
     @GeneratedValue
     private UUID id;
 
+    @Column(name = "loan_id")
+    private UUID loanId;
+
+    // Older payments predate loan tracking and may themselves be repayments.
+    @Column(name = "tracked_loan")
+    private Boolean trackedLoan;
+
+    public boolean isTrackedLoan() { return Boolean.TRUE.equals(trackedLoan); }
+    public void setTrackedLoan(boolean trackedLoan) { this.trackedLoan = trackedLoan; }
+
+    public UUID getLoanId() { return loanId; }
+    public void setLoanId(UUID loanId) { this.loanId = loanId; }
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "payer_id", nullable = false)
     private User payer;

@@ -45,7 +45,7 @@ public class MoneyTransactionService {
         User payer = findUser(payerEmail);
         ensureConnected(recipient, payer);
         return create(payer, recipient, amount, currency, note, incognito, Origin.REQUEST,
-                MoneyTransaction.Status.REQUESTED);
+                MoneyTransaction.Status.REQUESTED, null);
     }
 
     public MoneyTransaction recordOfflinePayment(String payerEmail, String recipientEmail, BigDecimal amount,
@@ -54,7 +54,7 @@ public class MoneyTransactionService {
         User recipient = findUser(recipientEmail);
         ensureConnected(payer, recipient);
         return create(payer, recipient, amount, currency, note, incognito, Origin.OFFLINE,
-                MoneyTransaction.Status.REPORTED_PAID);
+                MoneyTransaction.Status.REPORTED_PAID, null);
     }
 
     @Transactional(readOnly = true)
@@ -104,6 +104,27 @@ public class MoneyTransactionService {
         return saved;
     }
 
+    public MoneyTransaction repay(String email, UUID loanId, BigDecimal amount) {
+        MoneyTransaction loan = findTransaction(loanId);
+        requireParticipantEmail(loan.getRecipient(), email, "Only the borrower can record a repayment");
+        requireStatus(loan, MoneyTransaction.Status.CONFIRMED);
+        if (!loan.isTrackedLoan() || loan.getLoanId() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select the original loan");
+        }
+        ensureConnected(loan.getRecipient(), loan.getPayer());
+        // The loan row stays locked until the new repayment is committed.
+        BigDecimal reserved = transactionRepository.findByLoanId(loanId).stream()
+                .filter(t -> t.getStatus() == MoneyTransaction.Status.CONFIRMED
+                        || t.getStatus() == MoneyTransaction.Status.REPORTED_PAID)
+                .map(MoneyTransaction::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (amount.compareTo(loan.getAmount().subtract(reserved)) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Repayment exceeds the available balance");
+        }
+        return create(loan.getRecipient(), loan.getPayer(), amount, loan.getCurrency(), null,
+                loan.getVisibility() == Visibility.INCOGNITO, Origin.OFFLINE,
+                MoneyTransaction.Status.REPORTED_PAID, loanId);
+    }
+
     public MoneyTransaction confirm(String email, UUID transactionId) {
         MoneyTransaction transaction = findTransaction(transactionId);
         requireParticipantEmail(transaction.getRecipient(), email, "Only the recipient can confirm receipt");
@@ -130,11 +151,13 @@ public class MoneyTransactionService {
     }
 
     private MoneyTransaction create(User payer, User recipient, BigDecimal amount, String currency, String note,
-                                    boolean incognito, Origin origin, MoneyTransaction.Status status) {
+                                    boolean incognito, Origin origin, MoneyTransaction.Status status, UUID loanId) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0 || amount.scale() > 2) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Amount must be positive with at most 2 decimal places");
         }
         MoneyTransaction transaction = new MoneyTransaction();
+        transaction.setLoanId(loanId);
+        transaction.setTrackedLoan(loanId == null);
         transaction.setPayer(payer);
         transaction.setRecipient(recipient);
         transaction.setAmount(amount);
