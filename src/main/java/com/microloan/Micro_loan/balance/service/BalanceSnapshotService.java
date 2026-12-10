@@ -20,7 +20,6 @@ import com.microloan.Micro_loan.user.entity.User;
 import com.microloan.Micro_loan.user.repository.UserRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -29,10 +28,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Queue;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
@@ -67,7 +64,7 @@ public class BalanceSnapshotService {
         User currentUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         BalanceSnapshot snapshot = snapshotRepository.findByUserId(currentUser.getId()).orElse(null);
-        if (snapshot == null) {
+        if (snapshot == null || !snapshot.getSnapshotJson().startsWith("{\"settlementVersion\":2,")) {
             refreshForUser(currentUser.getId());
             snapshot = snapshotRepository.findByUserId(currentUser.getId())
                     .orElseThrow(() -> new IllegalStateException("Balance snapshot was not created"));
@@ -119,14 +116,26 @@ public class BalanceSnapshotService {
         for (Map.Entry<String, Map<UUID, BigDecimal>> entry : netsByCurrency.entrySet()) {
             String currency = entry.getKey();
             Map<UUID, BigDecimal> nets = entry.getValue();
-            List<SuggestedPayment> allPayments = suggestDirectPayments(nets, members, networkConnections);
+            SettlementPlanner planner = new SettlementPlanner(nets);
+            for (ConnectionRequest link : networkConnections) {
+                planner.connect(link.getRequester().getId(), link.getRecipient().getId());
+            }
             Map<UUID, List<MoneyTransaction>> transactionsByMember = new HashMap<>();
             for (MoneyTransaction transaction : includedTransactions) {
                 if (!transaction.getCurrency().equals(currency)) continue;
+                planner.owe(transaction.getRecipient().getId(), transaction.getPayer().getId(), transaction.getAmount());
                 transactionsByMember.computeIfAbsent(transaction.getPayer().getId(), ignored -> new ArrayList<>()).add(transaction);
                 transactionsByMember.computeIfAbsent(transaction.getRecipient().getId(), ignored -> new ArrayList<>()).add(transaction);
             }
+            var plan = planner.plan();
+            List<SuggestedPayment> allPayments = plan.stream().map(payment -> {
+                UUID from = payment.pair().from();
+                UUID to = payment.pair().to();
+                return new SuggestedPayment(from, members.get(from).getName(), to, members.get(to).getName(), payment.amount());
+            }).toList();
             for (UUID memberId : members.keySet()) {
+                var offsets = plan.stream().flatMap(payment -> payment.offsets().stream())
+                        .filter(leg -> memberId.equals(leg.debtorId()) || memberId.equals(leg.creditorId())).toList();
                 List<MoneyTransaction> memberTransactions = transactionsByMember.getOrDefault(memberId, List.of());
                 List<IncludedTransaction> breakdown = memberTransactions.stream()
                         .map(transaction -> toIncludedTransaction(transaction, memberId, members))
@@ -140,7 +149,7 @@ public class BalanceSnapshotService {
                 BigDecimal received = breakdown.stream().filter(item -> item.direction() == Direction.RECEIVED)
                         .map(IncludedTransaction::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
                 personalCurrencies.get(memberId).add(new CurrencyBalance(currency, nets.get(memberId), paid,
-                        received, breakdown, personalPayments));
+                        received, breakdown, personalPayments, offsets));
             }
         }
 
@@ -157,57 +166,6 @@ public class BalanceSnapshotService {
             snapshots.add(snapshot);
         }
         snapshotRepository.saveAll(snapshots);
-    }
-
-    private List<SuggestedPayment> suggestDirectPayments(Map<UUID, BigDecimal> nets, Map<UUID, User> members,
-                                                         List<ConnectionRequest> connections) {
-        Map<UUID, Set<UUID>> adjacency = new HashMap<>();
-        members.keySet().forEach(id -> adjacency.put(id, new TreeSet<>(Comparator.comparing(UUID::toString))));
-        for (ConnectionRequest connection : connections) {
-            UUID firstId = connection.getRequester().getId();
-            UUID secondId = connection.getRecipient().getId();
-            adjacency.get(firstId).add(secondId);
-            adjacency.get(secondId).add(firstId);
-        }
-
-        UUID rootId = members.keySet().stream().min(Comparator.comparing(UUID::toString)).orElseThrow();
-        Map<UUID, UUID> parentByUser = new HashMap<>();
-        List<UUID> traversalOrder = new ArrayList<>();
-        Queue<UUID> queue = new ArrayDeque<>();
-        parentByUser.put(rootId, null);
-        queue.add(rootId);
-        while (!queue.isEmpty()) {
-            UUID currentId = queue.remove();
-            traversalOrder.add(currentId);
-            for (UUID neighborId : adjacency.get(currentId)) {
-                if (!parentByUser.containsKey(neighborId)) {
-                    parentByUser.put(neighborId, currentId);
-                    queue.add(neighborId);
-                }
-            }
-        }
-
-        if (traversalOrder.size() != members.size()) {
-            throw new IllegalStateException("Accepted connections do not form the expected connected component");
-        }
-
-        Map<UUID, BigDecimal> subtreeNets = new LinkedHashMap<>(nets);
-        List<SuggestedPayment> suggestions = new ArrayList<>();
-
-        for (int index = traversalOrder.size() - 1; index > 0; index--) {
-            UUID childId = traversalOrder.get(index);
-            UUID parentId = parentByUser.get(childId);
-            BigDecimal subtreeNet = subtreeNets.get(childId);
-            if (subtreeNet.signum() < 0) {
-                suggestions.add(new SuggestedPayment(parentId, members.get(parentId).getName(),
-                        childId, members.get(childId).getName(), subtreeNet.abs()));
-            } else if (subtreeNet.signum() > 0) {
-                suggestions.add(new SuggestedPayment(childId, members.get(childId).getName(),
-                        parentId, members.get(parentId).getName(), subtreeNet));
-            }
-            subtreeNets.merge(parentId, subtreeNet, BigDecimal::add);
-        }
-        return suggestions;
     }
 
     private IncludedTransaction toIncludedTransaction(MoneyTransaction transaction, UUID memberId,
@@ -241,14 +199,16 @@ public class BalanceSnapshotService {
                             payment.toUserId(), currentUsers.containsKey(payment.toUserId())
                             ? currentUsers.get(payment.toUserId()).getName() : payment.toName(), payment.amount())).toList();
             return new CurrencyBalance(currency.currency(), currency.netAmount(), currency.totalPaid(),
-                    currency.totalReceived(), transactions, payments);
+                    currency.totalReceived(), transactions, payments, currency.debtOffsets());
         }).toList();
         return new BalanceResponse(currentUserId, stored.calculatedAt(), currentCurrencies);
     }
 
+    private record CachedBalance(int settlementVersion, BalanceResponse balance) {}
+
     private BalanceResponse deserialize(String json) {
         try {
-            return objectMapper.readValue(json, BalanceResponse.class);
+            return objectMapper.readValue(json, CachedBalance.class).balance();
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Could not read stored balance snapshot", exception);
         }
@@ -256,7 +216,7 @@ public class BalanceSnapshotService {
 
     private String serialize(BalanceResponse response) {
         try {
-            return objectMapper.writeValueAsString(response);
+            return objectMapper.writeValueAsString(new CachedBalance(2, response));
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Could not store balance snapshot", exception);
         }
