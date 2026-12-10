@@ -1,13 +1,10 @@
 package com.microloan.Micro_loan.auth.dto;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
-
 public class AuthenticationResponse {
 
     private String token;
     private String tokenType = "Bearer";
 
-    @JsonIgnore
     private String refreshToken;
 
     public AuthenticationResponse() {

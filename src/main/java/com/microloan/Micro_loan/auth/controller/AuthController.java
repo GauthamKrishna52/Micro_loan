@@ -4,6 +4,7 @@ import com.microloan.Micro_loan.auth.dto.AuthenticationResponse;
 import com.microloan.Micro_loan.auth.dto.LoginRequest;
 import com.microloan.Micro_loan.auth.dto.GoogleLoginRequest;
 import com.microloan.Micro_loan.auth.dto.RegisterRequest;
+import com.microloan.Micro_loan.auth.dto.RefreshRequest;
 import com.microloan.Micro_loan.auth.entity.RefreshToken;
 import com.microloan.Micro_loan.auth.service.AuthService;
 import com.microloan.Micro_loan.auth.service.RefreshTokenService;
@@ -53,11 +54,11 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request, HttpServletResponse response) {
+    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request,
+                                      HttpServletRequest servletRequest, HttpServletResponse response) {
         try {
             AuthenticationResponse authResponse = authService.register(request);
-            addRefreshTokenCookie(response, authResponse.getRefreshToken());
-            authResponse.setRefreshToken(null);
+            prepareAuthenticationResponse(authResponse, servletRequest, response);
             return ResponseEntity.status(HttpStatus.CREATED).body(authResponse);
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(ex.getMessage());
@@ -65,11 +66,11 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request,
+                                   HttpServletRequest servletRequest, HttpServletResponse response) {
         try {
             AuthenticationResponse authResponse = authService.authenticate(request);
-            addRefreshTokenCookie(response, authResponse.getRefreshToken());
-            authResponse.setRefreshToken(null);
+            prepareAuthenticationResponse(authResponse, servletRequest, response);
             return ResponseEntity.ok(authResponse);
         } catch (Exception ex) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
@@ -78,11 +79,10 @@ public class AuthController {
 
     @PostMapping("/google")
     public ResponseEntity<?> googleLogin(@Valid @RequestBody GoogleLoginRequest request,
-                                         HttpServletResponse response) {
+                                         HttpServletRequest servletRequest, HttpServletResponse response) {
         try {
             AuthenticationResponse authResponse = authService.authenticateWithGoogle(request.idToken(), request.username());
-            addRefreshTokenCookie(response, authResponse.getRefreshToken());
-            authResponse.setRefreshToken(null);
+            prepareAuthenticationResponse(authResponse, servletRequest, response);
             return ResponseEntity.ok(authResponse);
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
@@ -92,8 +92,10 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<?> refresh(HttpServletRequest request, HttpServletResponse response) {
-        String refreshToken = readRefreshTokenCookie(request);
+    public ResponseEntity<?> refresh(@Valid @RequestBody(required = false) RefreshRequest body,
+                                     HttpServletRequest request, HttpServletResponse response) {
+        String refreshToken = body != null && body.refreshToken() != null && !body.refreshToken().isBlank()
+                ? body.refreshToken().trim() : readRefreshTokenCookie(request);
         if (refreshToken == null || refreshToken.isBlank()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Refresh token is missing");
         }
@@ -102,7 +104,8 @@ public class AuthController {
             RefreshToken currentToken = refreshTokenService.validateRefreshToken(refreshToken);
             String rotatedRefreshToken = refreshTokenService.rotateRefreshToken(currentToken);
             AuthenticationResponse authResponse = authService.issueAccessTokenForUser(currentToken.getUser());
-            addRefreshTokenCookie(response, rotatedRefreshToken);
+            authResponse.setRefreshToken(rotatedRefreshToken);
+            prepareAuthenticationResponse(authResponse, request, response);
             return ResponseEntity.ok(authResponse);
         } catch (IllegalArgumentException ex) {
             clearRefreshTokenCookie(response);
@@ -111,14 +114,25 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<?> logout(HttpServletRequest request, HttpServletResponse response) {
-        String refreshToken = readRefreshTokenCookie(request);
+    public ResponseEntity<?> logout(@RequestBody(required = false) RefreshRequest body,
+                                    HttpServletRequest request, HttpServletResponse response) {
+        String refreshToken = body != null && body.refreshToken() != null && !body.refreshToken().isBlank()
+                ? body.refreshToken().trim() : readRefreshTokenCookie(request);
         if (refreshToken != null && !refreshToken.isBlank()) {
             refreshTokenService.revokeRefreshToken(refreshToken);
         }
         clearRefreshTokenCookie(response);
         SecurityContextHolder.clearContext();
         return ResponseEntity.ok().body("Logged out successfully");
+    }
+
+    private void prepareAuthenticationResponse(AuthenticationResponse authResponse, HttpServletRequest request,
+                                               HttpServletResponse response) {
+        String refreshToken = authResponse.getRefreshToken();
+        addRefreshTokenCookie(response, refreshToken);
+        if (!"mobile".equalsIgnoreCase(request.getHeader("X-Client-Type"))) {
+            authResponse.setRefreshToken(null);
+        }
     }
 
     private void addRefreshTokenCookie(HttpServletResponse response, String refreshToken) {
