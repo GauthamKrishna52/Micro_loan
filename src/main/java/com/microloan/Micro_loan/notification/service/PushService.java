@@ -38,17 +38,25 @@ public class PushService {
 
     @TransactionalEventListener
     public void afterCommit(NotificationService.Push push) {
-        if (credentials.isBlank()) return;
+        if (credentials.isBlank()) {
+            LoggerFactory.getLogger(PushService.class).warn("Push disabled: FCM_CREDENTIALS_PATH is missing");
+            return;
+        }
         Thread.startVirtualThread(() -> {
-            for (var device : devices.findByOwnerId(push.owner())) {
+            var registeredDevices = devices.findByOwnerId(push.owner());
+            if (registeredDevices.isEmpty()) {
+                LoggerFactory.getLogger(PushService.class).warn("Push skipped: recipient has no registered devices");
+            }
+            for (var device : registeredDevices) {
                 try {
                     String body = push.destination().equals("Connections")
                             ? "You have a connection update." : "You have a payment update.";
                     client().send(Message.builder().setToken(device.token)
                             .setNotification(Notification.builder().setTitle("Owe").setBody(body).build())
-                            .setAndroidConfig(AndroidConfig.builder().setNotification(AndroidNotification.builder()
+                            .setAndroidConfig(AndroidConfig.builder().setPriority(AndroidConfig.Priority.HIGH).setNotification(AndroidNotification.builder()
                                     .setChannelId("owe").setColor("#087448").build()).build())
                             .putData("noticeId", push.id().toString()).build());
+                    LoggerFactory.getLogger(PushService.class).info("Push accepted by Firebase");
                 } catch (FirebaseMessagingException e) {
                     if (e.getMessagingErrorCode() == MessagingErrorCode.UNREGISTERED) {
                         transactions.executeWithoutResult(status -> devices.deleteByTokenAndOwnerId(device.token, push.owner()));
