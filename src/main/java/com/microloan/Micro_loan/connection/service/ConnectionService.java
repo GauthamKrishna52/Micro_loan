@@ -1,5 +1,6 @@
 package com.microloan.Micro_loan.connection.service;
 
+import com.microloan.Micro_loan.notification.service.NotificationService;
 import com.microloan.Micro_loan.balance.service.BalanceSnapshotService;
 import com.microloan.Micro_loan.connection.entity.ConnectionRequest;
 import com.microloan.Micro_loan.connection.entity.ConnectionRequest.Status;
@@ -22,12 +23,14 @@ public class ConnectionService {
     private final ConnectionRequestRepository requestRepository;
     private final MoneyTransactionRepository transactionRepository;
     private final UserRepository userRepository;
+    private final NotificationService notifications;
     private final BalanceSnapshotService balanceSnapshotService;
 
     public ConnectionService(ConnectionRequestRepository requestRepository,
                              MoneyTransactionRepository transactionRepository,
                              UserRepository userRepository,
-                             BalanceSnapshotService balanceSnapshotService) {
+                             BalanceSnapshotService balanceSnapshotService, NotificationService notifications) {
+        this.notifications = notifications;
         this.requestRepository = requestRepository;
         this.transactionRepository = transactionRepository;
         this.userRepository = userRepository;
@@ -51,7 +54,9 @@ public class ConnectionService {
         ConnectionRequest request = new ConnectionRequest();
         request.setRequester(requester);
         request.setRecipient(recipient);
-        return requestRepository.save(request);
+        requestRepository.save(request);
+        notifications.notifyUser(recipient, request.getId(), "Connections", requester.getName() + " sent you a connection request");
+        return request;
     }
 
     @Transactional(readOnly = true)
@@ -78,6 +83,8 @@ public class ConnectionService {
         }
         request.setStatus(accept ? Status.ACCEPTED : Status.DECLINED);
         ConnectionRequest updated = requestRepository.save(request);
+        notifications.notifyUser(request.getRequester(), request.getId(), "Connections",
+                recipient.getName() + (accept ? " accepted" : " declined") + " your connection request");
         if (accept) {
             requestRepository.flush();
             balanceSnapshotService.refreshForUser(updated.getRequester().getId());

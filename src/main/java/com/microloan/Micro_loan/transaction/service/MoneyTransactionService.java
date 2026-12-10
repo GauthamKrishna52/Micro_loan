@@ -1,5 +1,6 @@
 package com.microloan.Micro_loan.transaction.service;
 
+import com.microloan.Micro_loan.notification.service.NotificationService;
 import com.microloan.Micro_loan.balance.service.BalanceSnapshotService;
 import com.microloan.Micro_loan.connection.entity.ConnectionRequest.Status;
 import com.microloan.Micro_loan.connection.repository.ConnectionRequestRepository;
@@ -24,12 +25,14 @@ public class MoneyTransactionService {
     private final MoneyTransactionRepository transactionRepository;
     private final ConnectionRequestRepository connectionRepository;
     private final UserRepository userRepository;
+    private final NotificationService notifications;
     private final BalanceSnapshotService balanceSnapshotService;
 
     public MoneyTransactionService(MoneyTransactionRepository transactionRepository,
                                    ConnectionRequestRepository connectionRepository,
                                    UserRepository userRepository,
-                                   BalanceSnapshotService balanceSnapshotService) {
+                                   BalanceSnapshotService balanceSnapshotService, NotificationService notifications) {
+        this.notifications = notifications;
         this.transactionRepository = transactionRepository;
         this.connectionRepository = connectionRepository;
         this.userRepository = userRepository;
@@ -76,7 +79,9 @@ public class MoneyTransactionService {
         requireParticipantEmail(transaction.getPayer(), email, "Only the requested payer can accept this request");
         requireStatus(transaction, MoneyTransaction.Status.REQUESTED);
         transaction.setStatus(MoneyTransaction.Status.ACCEPTED);
-        return transactionRepository.save(transaction);
+        MoneyTransaction saved = transactionRepository.save(transaction);
+        notifications.payment(saved);
+        return saved;
     }
 
     public MoneyTransaction declineRequest(String email, UUID transactionId) {
@@ -84,7 +89,9 @@ public class MoneyTransactionService {
         requireParticipantEmail(transaction.getPayer(), email, "Only the requested payer can decline this request");
         requireStatus(transaction, MoneyTransaction.Status.REQUESTED);
         transaction.setStatus(MoneyTransaction.Status.DECLINED);
-        return transactionRepository.save(transaction);
+        MoneyTransaction saved = transactionRepository.save(transaction);
+        notifications.payment(saved);
+        return saved;
     }
 
     public MoneyTransaction reportPaid(String email, UUID transactionId) {
@@ -92,7 +99,9 @@ public class MoneyTransactionService {
         requireParticipantEmail(transaction.getPayer(), email, "Only the payer can report this payment as sent");
         requireStatus(transaction, MoneyTransaction.Status.ACCEPTED);
         transaction.setStatus(MoneyTransaction.Status.REPORTED_PAID);
-        return transactionRepository.save(transaction);
+        MoneyTransaction saved = transactionRepository.save(transaction);
+        notifications.payment(saved);
+        return saved;
     }
 
     public MoneyTransaction confirm(String email, UUID transactionId) {
@@ -101,6 +110,7 @@ public class MoneyTransactionService {
         requireStatus(transaction, MoneyTransaction.Status.REPORTED_PAID);
         transaction.setStatus(MoneyTransaction.Status.CONFIRMED);
         MoneyTransaction confirmed = transactionRepository.save(transaction);
+        notifications.payment(confirmed);
         if (confirmed.getVisibility() == Visibility.SHARED) {
             transactionRepository.flush();
             balanceSnapshotService.refreshComponentsFor(List.of(
@@ -114,7 +124,9 @@ public class MoneyTransactionService {
         requireParticipantEmail(transaction.getRecipient(), email, "Only the recipient can dispute this payment");
         requireStatus(transaction, MoneyTransaction.Status.REPORTED_PAID);
         transaction.setStatus(MoneyTransaction.Status.DISPUTED);
-        return transactionRepository.save(transaction);
+        MoneyTransaction saved = transactionRepository.save(transaction);
+        notifications.payment(saved);
+        return saved;
     }
 
     private MoneyTransaction create(User payer, User recipient, BigDecimal amount, String currency, String note,
@@ -131,7 +143,9 @@ public class MoneyTransactionService {
         transaction.setVisibility(incognito ? Visibility.INCOGNITO : Visibility.SHARED);
         transaction.setOrigin(origin);
         transaction.setStatus(status);
-        return transactionRepository.save(transaction);
+        MoneyTransaction saved = transactionRepository.save(transaction);
+        notifications.payment(saved);
+        return saved;
     }
 
     private void ensureConnected(User first, User second) {
