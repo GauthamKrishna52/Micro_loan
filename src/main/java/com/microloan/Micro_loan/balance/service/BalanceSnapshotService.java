@@ -69,7 +69,10 @@ public class BalanceSnapshotService {
             snapshot = snapshotRepository.findByUserId(currentUser.getId())
                     .orElseThrow(() -> new IllegalStateException("Balance snapshot was not created"));
         }
-        return withCurrentNames(deserialize(snapshot.getSnapshotJson()), currentUser.getId());
+        BalanceResponse shared = withCurrentNames(deserialize(snapshot.getSnapshotJson()), currentUser.getId());
+        var personal = transactionRepository.findPersonalEntries(currentUser.getId(), Visibility.INCOGNITO,
+                Set.of(Status.CONFIRMED, Status.REPORTED_PAID));
+        return PrivateBalances.include(shared, personal);
     }
 
     public void refreshForUser(UUID userId) {

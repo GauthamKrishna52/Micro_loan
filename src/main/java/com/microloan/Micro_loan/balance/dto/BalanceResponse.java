@@ -15,7 +15,11 @@ public record BalanceResponse(UUID currentUserId, String calculatedAt, List<Curr
     public record DebtOffset(UUID debtorId, UUID creditorId, BigDecimal amount) {}
 
     public record SuggestedPayment(UUID fromUserId, String fromName, UUID toUserId, String toName,
-                                   BigDecimal amount) { }
+                                   BigDecimal amount, boolean privatePayment, UUID loanId) {
+        public SuggestedPayment(UUID fromUserId, String fromName, UUID toUserId, String toName, BigDecimal amount) {
+            this(fromUserId, fromName, toUserId, toName, amount, false, null);
+        }
+    }
 
     public enum Direction { PAID, RECEIVED }
 }

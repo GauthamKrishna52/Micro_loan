@@ -31,6 +31,12 @@ public interface MoneyTransactionRepository extends JpaRepository<MoneyTransacti
             "where (t.payer.id = :userId or t.recipient.id = :userId) order by t.createdAt desc")
     List<MoneyTransaction> findHistory(@Param("userId") UUID userId);
 
+    @Query("select t from MoneyTransaction t join fetch t.payer join fetch t.recipient " +
+            "where (t.payer.id = :userId or t.recipient.id = :userId) and t.visibility = :visibility " +
+            "and t.status in :statuses order by t.createdAt, t.id")
+    List<MoneyTransaction> findPersonalEntries(@Param("userId") UUID userId,
+            @Param("visibility") Visibility visibility, @Param("statuses") Set<Status> statuses);
+
     List<MoneyTransaction> findByLoanId(UUID loanId);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
