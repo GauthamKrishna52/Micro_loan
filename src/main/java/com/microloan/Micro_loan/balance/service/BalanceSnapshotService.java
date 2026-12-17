@@ -41,6 +41,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Transactional
 public class BalanceSnapshotService {
 
+    private static final int SETTLEMENT_VERSION = 3;
+
     private final ConnectionRequestRepository connectionRepository;
     private final MoneyTransactionRepository transactionRepository;
     private final BalanceSnapshotRepository snapshotRepository;
@@ -64,7 +66,8 @@ public class BalanceSnapshotService {
         User currentUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         BalanceSnapshot snapshot = snapshotRepository.findByUserId(currentUser.getId()).orElse(null);
-        if (snapshot == null || !snapshot.getSnapshotJson().startsWith("{\"settlementVersion\":2,")) {
+        if (snapshot == null || !snapshot.getSnapshotJson().startsWith(
+                "{\"settlementVersion\":" + SETTLEMENT_VERSION + ",")) {
             refreshForUser(currentUser.getId());
             snapshot = snapshotRepository.findByUserId(currentUser.getId())
                     .orElseThrow(() -> new IllegalStateException("Balance snapshot was not created"));
@@ -219,7 +222,7 @@ public class BalanceSnapshotService {
 
     private String serialize(BalanceResponse response) {
         try {
-            return objectMapper.writeValueAsString(new CachedBalance(2, response));
+            return objectMapper.writeValueAsString(new CachedBalance(SETTLEMENT_VERSION, response));
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Could not store balance snapshot", exception);
         }

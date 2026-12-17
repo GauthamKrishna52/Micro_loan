@@ -29,9 +29,7 @@ final class SettlementPlanner {
 
     List<Payment> plan() {
         debts.values().forEach(row -> row.values().removeIf(value -> value.signum() <= 0));
-        int baseline = 0;
-        List<Payment> direct = new ArrayList<>();
-        List<Payment> shortcuts = new ArrayList<>();
+        Map<Pair, Payment> payments = new LinkedHashMap<>();
         // Exhaust actual pairwise debts before considering longer paths.
         for (boolean indirect : List.of(false, true)) {
             for (UUID from : remaining.keySet()) {
@@ -49,26 +47,16 @@ final class SettlementPlanner {
                     }
                     remaining.merge(from, amount.negate(), BigDecimal::add);
                     remaining.merge(to, amount, BigDecimal::add);
-                    (indirect ? shortcuts : direct).add(new Payment(new Pair(from,to), amount, offsets));
+                    // Keep every reachable settlement, even if it only clears part of a path.
+                    Pair pair = new Pair(from, to);
+                    payments.merge(pair, new Payment(pair, amount, offsets), (existing, added) -> {
+                        existing.offsets().addAll(added.offsets());
+                        return new Payment(pair, existing.amount().add(added.amount()), existing.offsets());
+                    });
                 }
             }
-            if (!indirect) baseline = direct.size() + edgeCount();
         }
-        // Count residual obligations too, so an incomplete plan cannot look cheaper.
-        Map<Pair, Payment> combined = new LinkedHashMap<>();
-        direct.forEach(p -> combined.put(p.pair(), new Payment(p.pair(), p.amount(), new ArrayList<>(p.offsets()))));
-        for (Payment p : shortcuts) {
-            combined.merge(p.pair(), p, (a,b) -> {
-                a.offsets().addAll(b.offsets());
-                return new Payment(a.pair(), a.amount().add(b.amount()), a.offsets());
-            });
-        }
-        return combined.size() + edgeCount() < baseline ? List.copyOf(combined.values()) : direct;
-    }
-
-
-    private int edgeCount() {
-        return debts.values().stream().mapToInt(Map::size).sum();
+        return List.copyOf(payments.values());
     }
 
     private List<Pair> findPath(UUID from, boolean indirect) {

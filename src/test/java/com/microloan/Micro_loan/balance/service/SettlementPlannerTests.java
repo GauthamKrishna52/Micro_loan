@@ -39,5 +39,40 @@ class SettlementPlannerTests {
         }
     }
 
+    @Test void tenRupeesAppearWithoutADirectDebtToTheCreditor() {
+        var planner = new SettlementPlanner(Map.of(a, money(10), b, money(-100), c, money(90)));
+        planner.connect(a, b);
+        planner.connect(a, c);
+        planner.connect(c, b);
+        planner.owe(a, c, money(10));
+        planner.owe(c, b, money(100));
+
+        var plan = planner.plan();
+        assertEquals(2, plan.size());
+        assertTrue(plan.stream().anyMatch(p -> p.pair().equals(new SettlementPlanner.Pair(a, b))
+                && p.amount().equals(money(10)) && p.offsets().size() == 2));
+        assertTrue(plan.stream().anyMatch(p -> p.pair().equals(new SettlementPlanner.Pair(c, b))
+                && p.amount().equals(money(90))));
+    }
+
+    @Test void keepsReachableSettlementWhenAnotherDebtorCannotReachTheCreditor() {
+        UUID d = new UUID(0, 4);
+        var planner = new SettlementPlanner(Map.of(a, money(10), b, money(-100), c, money(80), d, money(10)));
+        planner.connect(a, b);
+        planner.connect(a, c);
+        planner.connect(c, b);
+        planner.connect(d, a);
+        planner.owe(d, a, money(10));
+        planner.owe(a, c, money(20));
+        planner.owe(c, b, money(100));
+
+        var plan = planner.plan();
+        assertEquals(2, plan.size());
+        assertTrue(plan.stream().anyMatch(p -> p.pair().equals(new SettlementPlanner.Pair(a, b))
+                && p.amount().equals(money(10)) && p.offsets().size() == 2));
+        assertTrue(plan.stream().anyMatch(p -> p.pair().equals(new SettlementPlanner.Pair(c, b))
+                && p.amount().equals(money(80))));
+    }
+
     private BigDecimal money(int value) { return BigDecimal.valueOf(value); }
 }
