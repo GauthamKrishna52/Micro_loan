@@ -13,6 +13,34 @@ import org.springframework.test.util.ReflectionTestUtils;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PrivateBalancesTests {
+    @Test void legacyLoansNetOnlyWithinEachPair() {
+        User me = user(), first = user(), second = user();
+        var entries = List.of(entry(first, me, 100), entry(me, first, 40), entry(me, second, 60));
+        entries.forEach(t -> t.setTrackedLoan(false));
+        var balance = PrivateBalances.include(new BalanceResponse(me.getId(), "", List.of()), entries)
+                .currencies().getFirst();
+        assertEquals(money(0), balance.netAmount());
+        assertEquals(2, balance.suggestedPayments().size());
+        assertTrue(balance.suggestedPayments().contains(
+                new SuggestedPayment(me.getId(), null, first.getId(), null, money(60), true, null)));
+        assertTrue(balance.suggestedPayments().contains(
+                new SuggestedPayment(second.getId(), null, me.getId(), null, money(60), true, null)));
+    }
+
+    @Test void pendingRepaymentReservesOnlyItsOwnLoan() {
+        User me = user(), friend = user();
+        var first = entry(friend, me, 100);
+        var second = entry(friend, me, 100);
+        var repayment = entry(me, friend, 100);
+        repayment.setLoanId(first.getId());
+        repayment.setStatus(Status.REPORTED_PAID);
+        var result = PrivateBalances.include(new BalanceResponse(me.getId(), "", List.of()),
+                List.of(first, second, repayment)).currencies().getFirst();
+        assertEquals(money(200), result.netAmount());
+        assertEquals(1, result.suggestedPayments().size());
+        assertEquals(second.getId(), result.suggestedPayments().getFirst().loanId());
+    }
+
     @Test void pendingAndConfirmedRepaymentsAffectDifferentAmounts() {
         User me = user(), friend = user();
         var loan = entry(friend, me, 150);
