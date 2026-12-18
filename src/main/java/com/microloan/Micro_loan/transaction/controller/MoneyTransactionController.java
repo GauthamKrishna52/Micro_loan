@@ -43,6 +43,21 @@ public class MoneyTransactionController {
                 request.otherUserEmail(), request.amount(), request.currency(), request.note(), request.incognito()));
     }
 
+    public record SettlementRequest(
+            @jakarta.validation.constraints.NotNull UUID recipientId,
+            @jakarta.validation.constraints.NotNull
+            @jakarta.validation.constraints.DecimalMin("0.01")
+            @jakarta.validation.constraints.Digits(integer = 17, fraction = 2) java.math.BigDecimal amount,
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Pattern(regexp = "[A-Za-z]{3}") String currency) {}
+
+    @PostMapping("/settlements")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MoneyTransactionResponse settle(Authentication authentication, @Valid @RequestBody SettlementRequest request) {
+        return MoneyTransactionResponse.from(transactionService.settle(currentEmail(authentication),
+                request.recipientId(), request.amount(), request.currency()));
+    }
+
     public record RepaymentRequest(
             @jakarta.validation.constraints.NotNull
             @jakarta.validation.constraints.DecimalMin("0.01")

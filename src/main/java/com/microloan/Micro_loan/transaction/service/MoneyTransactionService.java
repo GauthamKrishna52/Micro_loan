@@ -45,7 +45,7 @@ public class MoneyTransactionService {
         User payer = findUser(payerEmail);
         ensureConnected(recipient, payer);
         return create(payer, recipient, amount, currency, note, incognito, Origin.REQUEST,
-                MoneyTransaction.Status.REQUESTED, null);
+                MoneyTransaction.Status.REQUESTED, null, false);
     }
 
     public MoneyTransaction recordOfflinePayment(String payerEmail, String recipientEmail, BigDecimal amount,
@@ -54,7 +54,7 @@ public class MoneyTransactionService {
         User recipient = findUser(recipientEmail);
         ensureConnected(payer, recipient);
         return create(payer, recipient, amount, currency, note, incognito, Origin.OFFLINE,
-                MoneyTransaction.Status.REPORTED_PAID, null);
+                MoneyTransaction.Status.REPORTED_PAID, null, false);
     }
 
     @Transactional(readOnly = true)
@@ -104,7 +104,31 @@ public class MoneyTransactionService {
         return saved;
     }
 
+    public MoneyTransaction settle(String email, UUID recipientId, BigDecimal amount, String currency) {
+        balanceSnapshotService.lockBalances();
+        User payer = findUser(email);
+        User recipient = userRepository.findById(recipientId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Recipient not found"));
+        ensureConnected(payer, recipient);
+        String code = currency.toUpperCase(java.util.Locale.ROOT);
+        requireSharedSuggestion(payer, recipient, code, amount);
+        return create(payer, recipient, amount, code, null, false, Origin.OFFLINE,
+                MoneyTransaction.Status.REPORTED_PAID, null, true);
+    }
+
+    private void requireSharedSuggestion(User payer, User recipient, String currency, BigDecimal amount) {
+        boolean available = balanceSnapshotService.getBalance(payer.getEmail()).currencies().stream()
+                .filter(balance -> balance.currency().equals(currency))
+                .flatMap(balance -> balance.suggestedPayments().stream())
+                .anyMatch(payment -> !payment.privatePayment() && payment.fromUserId().equals(payer.getId())
+                        && payment.toUserId().equals(recipient.getId()) && payment.amount().compareTo(amount) >= 0);
+        if (!available) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This suggested payment has changed");
+        }
+    }
+
     public MoneyTransaction repay(String email, UUID loanId, BigDecimal amount) {
+        balanceSnapshotService.lockBalances();
         MoneyTransaction loan = findTransaction(loanId);
         requireParticipantEmail(loan.getRecipient(), email, "Only the borrower can record a repayment");
         requireStatus(loan, MoneyTransaction.Status.CONFIRMED);
@@ -112,6 +136,9 @@ public class MoneyTransactionService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select the original loan");
         }
         ensureConnected(loan.getRecipient(), loan.getPayer());
+        if (loan.getVisibility() == Visibility.SHARED) {
+            requireSharedSuggestion(loan.getRecipient(), loan.getPayer(), loan.getCurrency(), amount);
+        }
         // The loan row stays locked until the new repayment is committed.
         BigDecimal reserved = transactionRepository.findByLoanId(loanId).stream()
                 .filter(t -> t.getStatus() == MoneyTransaction.Status.CONFIRMED
@@ -122,10 +149,11 @@ public class MoneyTransactionService {
         }
         return create(loan.getRecipient(), loan.getPayer(), amount, loan.getCurrency(), null,
                 loan.getVisibility() == Visibility.INCOGNITO, Origin.OFFLINE,
-                MoneyTransaction.Status.REPORTED_PAID, loanId);
+                MoneyTransaction.Status.REPORTED_PAID, loanId, false);
     }
 
     public MoneyTransaction confirm(String email, UUID transactionId) {
+        balanceSnapshotService.lockBalances();
         MoneyTransaction transaction = findTransaction(transactionId);
         requireParticipantEmail(transaction.getRecipient(), email, "Only the recipient can confirm receipt");
         requireStatus(transaction, MoneyTransaction.Status.REPORTED_PAID);
@@ -141,23 +169,33 @@ public class MoneyTransactionService {
     }
 
     public MoneyTransaction dispute(String email, UUID transactionId) {
+        balanceSnapshotService.lockBalances();
         MoneyTransaction transaction = findTransaction(transactionId);
         requireParticipantEmail(transaction.getRecipient(), email, "Only the recipient can dispute this payment");
         requireStatus(transaction, MoneyTransaction.Status.REPORTED_PAID);
         transaction.setStatus(MoneyTransaction.Status.DISPUTED);
         MoneyTransaction saved = transactionRepository.save(transaction);
         notifications.payment(saved);
+        refreshReservation(saved);
         return saved;
     }
 
+    private void refreshReservation(MoneyTransaction payment) {
+        if (payment.getVisibility() == Visibility.SHARED && (payment.isSettlement() || payment.getLoanId() != null)) {
+            transactionRepository.flush();
+            balanceSnapshotService.refreshComponentsFor(List.of(payment.getPayer().getId(), payment.getRecipient().getId()));
+        }
+    }
+
     private MoneyTransaction create(User payer, User recipient, BigDecimal amount, String currency, String note,
-                                    boolean incognito, Origin origin, MoneyTransaction.Status status, UUID loanId) {
+                                    boolean incognito, Origin origin, MoneyTransaction.Status status, UUID loanId, boolean settlement) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0 || amount.scale() > 2) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Amount must be positive with at most 2 decimal places");
         }
         MoneyTransaction transaction = new MoneyTransaction();
         transaction.setLoanId(loanId);
-        transaction.setTrackedLoan(loanId == null);
+        transaction.setSettlement(settlement);
+        transaction.setTrackedLoan(loanId == null && !settlement);
         transaction.setPayer(payer);
         transaction.setRecipient(recipient);
         transaction.setAmount(amount);
@@ -168,6 +206,7 @@ public class MoneyTransactionService {
         transaction.setStatus(status);
         MoneyTransaction saved = transactionRepository.save(transaction);
         notifications.payment(saved);
+        refreshReservation(saved);
         return saved;
     }
 

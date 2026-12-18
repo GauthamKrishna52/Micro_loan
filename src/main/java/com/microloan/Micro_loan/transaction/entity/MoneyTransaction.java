@@ -32,6 +32,13 @@ public class MoneyTransaction {
     @Column(name = "loan_id")
     private UUID loanId;
 
+    // Nullable so historical offline payments remain distinguishable from settlements.
+    @Column(name = "shared_settlement")
+    private Boolean sharedSettlement;
+
+    public boolean isSettlement() { return Boolean.TRUE.equals(sharedSettlement); }
+    public void setSettlement(boolean settlement) { this.sharedSettlement = settlement; }
+
     // Older payments predate loan tracking and may themselves be repayments.
     @Column(name = "tracked_loan")
     private Boolean trackedLoan;

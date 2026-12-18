@@ -41,7 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Transactional
 public class BalanceSnapshotService {
 
-    private static final int SETTLEMENT_VERSION = 3;
+    private static final int SETTLEMENT_VERSION = 4;
 
     private final ConnectionRequestRepository connectionRepository;
     private final MoneyTransactionRepository transactionRepository;
@@ -62,6 +62,11 @@ public class BalanceSnapshotService {
         this.userRepository = userRepository;
     }
 
+    // Serialize validation and reservation with snapshot refreshes, including legacy repayments.
+    public void lockBalances() {
+        refreshLockRepository.acquire();
+    }
+
     public BalanceResponse getBalance(String email) {
         User currentUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
@@ -76,6 +81,37 @@ public class BalanceSnapshotService {
         var personal = transactionRepository.findPersonalEntries(currentUser.getId(), Visibility.INCOGNITO,
                 Set.of(Status.CONFIRMED, Status.REPORTED_PAID));
         return PrivateBalances.include(shared, personal);
+    }
+
+    // Reserve each reported payment against its own suggestion first. If a new loan
+    // reroutes a debt, the same money must not become payable to another friend.
+    private List<SuggestedPayment> reservePending(List<SuggestedPayment> payments, Map<UUID, BigDecimal> nets,
+                                                   List<MoneyTransaction> pending) {
+        if (pending.isEmpty()) return payments;
+        var outgoing = new HashMap<>(nets);
+        Map<UUID, BigDecimal> incoming = new HashMap<>();
+        nets.forEach((id, net) -> incoming.put(id, net.negate()));
+        Map<SettlementPlanner.Pair, BigDecimal> reserved = new HashMap<>();
+        for (var tx : pending) {
+            UUID from = tx.getPayer().getId();
+            UUID to = tx.getRecipient().getId();
+            outgoing.merge(from, tx.getAmount().negate(), BigDecimal::add);
+            incoming.merge(to, tx.getAmount().negate(), BigDecimal::add);
+            reserved.merge(new SettlementPlanner.Pair(from, to), tx.getAmount(), BigDecimal::add);
+        }
+        var available = new ArrayList<SuggestedPayment>();
+        for (var payment : payments) {
+            UUID from = payment.fromUserId();
+            UUID to = payment.toUserId();
+            var pair = new SettlementPlanner.Pair(from, to);
+            var amount = payment.amount().subtract(reserved.getOrDefault(pair, BigDecimal.ZERO))
+                    .min(outgoing.get(from)).min(incoming.get(to));
+            if (amount.signum() <= 0) continue;
+            available.add(new SuggestedPayment(from, payment.fromName(), to, payment.toName(), amount));
+            outgoing.merge(from, amount.negate(), BigDecimal::add);
+            incoming.merge(to, amount.negate(), BigDecimal::add);
+        }
+        return available;
     }
 
     public void refreshForUser(UUID userId) {
@@ -103,6 +139,10 @@ public class BalanceSnapshotService {
                 .collect(Collectors.toMap(User::getId, user -> user));
         List<MoneyTransaction> includedTransactions = transactionRepository.findNetworkTransactions(
                 componentIds, Status.CONFIRMED, Visibility.SHARED);
+        var pendingByCurrency = transactionRepository.findNetworkTransactions(
+                componentIds, Status.REPORTED_PAID, Visibility.SHARED).stream()
+                .filter(tx -> tx.isSettlement() || tx.getLoanId() != null)
+                .collect(Collectors.groupingBy(MoneyTransaction::getCurrency));
         List<ConnectionRequest> networkConnections = connectionRepository.findConnectionsWithinNetwork(
                 componentIds, com.microloan.Micro_loan.connection.entity.ConnectionRequest.Status.ACCEPTED);
         Map<String, Map<UUID, BigDecimal>> netsByCurrency = new TreeMap<>();
@@ -134,11 +174,12 @@ public class BalanceSnapshotService {
                 transactionsByMember.computeIfAbsent(transaction.getRecipient().getId(), ignored -> new ArrayList<>()).add(transaction);
             }
             var plan = planner.plan();
-            List<SuggestedPayment> allPayments = plan.stream().map(payment -> {
+            List<SuggestedPayment> planned = plan.stream().map(payment -> {
                 UUID from = payment.pair().from();
                 UUID to = payment.pair().to();
                 return new SuggestedPayment(from, members.get(from).getName(), to, members.get(to).getName(), payment.amount());
             }).toList();
+            var allPayments = reservePending(planned, nets, pendingByCurrency.getOrDefault(currency, List.of()));
             for (UUID memberId : members.keySet()) {
                 var offsets = plan.stream().flatMap(payment -> payment.offsets().stream())
                         .filter(leg -> memberId.equals(leg.debtorId()) || memberId.equals(leg.creditorId())).toList();

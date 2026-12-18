@@ -42,6 +42,16 @@ docker run --rm -p 8080:8080 --env-file .env microloan-api
 
 The project currently has no versioned database migrations. `update` lets Hibernate create or update the schema on initial deployment. Keep a backup of important production data, and add migrations before making future schema changes. Once an initial schema is established and migrations are in place, switch `SPRING_JPA_HIBERNATE_DDL_AUTO` to `validate`.
 
+### Shared settlements
+
+Deploy the API before releasing the mobile client that calls `POST /api/transactions/settlements`. The new nullable column marks offline payments that settle a shared suggestion. Historical rows can remain null. With Hibernate schema updates enabled, the column is added automatically. For a manually managed PostgreSQL schema, apply this before starting the updated API.
+
+```sql
+ALTER TABLE money_transaction ADD COLUMN IF NOT EXISTS shared_settlement boolean;
+```
+
+The API rebuilds older balance snapshots on demand. Pending shared repayments and settlements reduce the suggested amount for both participants. Confirmed balances only change after the recipient confirms.
+
 ## Secret rotation
 
 The old local database password and sample JWT signing key have been removed from `application.properties`. If either value was ever committed or shared, changing the current file is not enough: rotate the database password and deploy a new JWT key. Replacing the JWT key invalidates all current access tokens.

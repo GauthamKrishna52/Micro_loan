@@ -135,4 +135,73 @@ class TransactionApiTests extends ApiTest {
     @Test void lenderCannotRepayOwnLoan() throws Exception {
         repay(lender, lend(lender, borrower, "10", false), "1", 403);
     }
+
+    private JsonNode settle(String amount, int status) throws Exception {
+        return call(borrower, body(post(ROOT + "/settlements"), Map.of(
+                "recipientId", lender.getId(), "amount", amount, "currency", "inr")), status);
+    }
+
+    private JsonNode balance(User user) throws Exception {
+        return call(user, get("/api/balances"), 200).at("/currencies/0");
+    }
+
+    @Test void oneSettlementClearsTwoDirectLoansAndAnIndirectDebtButKeepsPrivateLoans() throws Exception {
+        var friend = member("friend");
+        connect(friend, borrower);
+        connect(friend, lender);
+        var direct = lend(lender, borrower, "100", false);
+        lend(lender, borrower, "55", false);
+        lend(friend, borrower, "10", false);
+        lend(lender, friend, "10", false);
+        var personal = lend(lender, borrower, "500", true);
+        lend(lender, borrower, "450", true);
+        assertEquals(165, balance(borrower).at("/suggestedPayments/0/amount").intValue());
+        var tx = settle("165", 201);
+        assertTrue(tx.get("settlement").asBoolean());
+        assertFalse(tx.get("trackedLoan").asBoolean());
+        assertTrue(tx.get("loanId").isNull());
+        assertEquals("REPORTED_PAID", tx.get("status").asText());
+        assertEquals(165, tx.get("amount").intValue());
+        assertEquals(1115, balance(borrower).get("netAmount").intValue());
+        assertEquals(2, balance(lender).get("suggestedPayments").size());
+        settle("165", 409);
+        repay(borrower, direct, "1", 409);
+        call(friend, post(ROOT + "/{id}/confirm", tx.get("id").asText()), 403);
+        call(lender, post(ROOT + "/{id}/confirm", tx.get("id").asText()), 200);
+        assertEquals(950, balance(borrower).get("netAmount").intValue());
+        assertEquals(-950, balance(lender).get("netAmount").intValue());
+        assertEquals(0, balance(friend).get("netAmount").intValue());
+        assertTrue(balance(friend).get("suggestedPayments").isEmpty());
+        settle("1", 409);
+        repay(borrower, direct, "1", 409);
+        repay(borrower, personal, "500", 201);
+    }
+
+    @Test void partialAndLegacyReportsShareOneLimitAndDisputesReleaseIt() throws Exception {
+        var loan = lend(lender, borrower, "100", false);
+        settle("0", 400);
+        settle("100.01", 409);
+        repay(borrower, loan, "10", 201);
+        var tx = settle("35.50", 201);
+        assertEquals(54.5, balance(borrower).at("/suggestedPayments/0/amount").doubleValue());
+        settle("54.51", 409);
+        repay(borrower, loan, "54.51", 409);
+        call(lender, post(ROOT + "/{id}/dispute", tx.get("id").asText()), 200);
+        settle("90", 201);
+        assertTrue(balance(borrower).get("suggestedPayments").isEmpty());
+    }
+
+    @Test void pendingMoneyCannotBeReportedAgainAfterAChangeOfRecipient() throws Exception {
+        var friend = member("friend");
+        connect(friend, lender);
+        connect(friend, borrower);
+        lend(lender, borrower, "100", false);
+        var tx = settle("100", 201);
+        lend(friend, lender, "100", false);
+        assertTrue(balance(borrower).get("suggestedPayments").isEmpty());
+        var request = Map.of("recipientId", friend.getId(), "currency", "INR", "amount", 100);
+        call(borrower, body(post(ROOT + "/settlements"), request), 409);
+        call(lender, post(ROOT + "/{id}/dispute", tx.get("id").asText()), 200);
+        call(borrower, body(post(ROOT + "/settlements"), request), 201);
+    }
 }
