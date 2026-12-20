@@ -49,10 +49,8 @@ public class PushService {
             }
             for (var device : registeredDevices) {
                 try {
-                    String body = push.destination().equals("Connections")
-                            ? "You have a connection update." : "You have a payment update.";
                     client().send(Message.builder().setToken(device.token)
-                            .setNotification(Notification.builder().setTitle("Owe").setBody(body).build())
+                            .setNotification(Notification.builder().setTitle("Owe").setBody(push.body()).build())
                             .setAndroidConfig(AndroidConfig.builder().setPriority(AndroidConfig.Priority.HIGH).setNotification(AndroidNotification.builder()
                                     .setChannelId("owe").setColor("#087448").build()).build())
                             .putData("noticeId", push.id().toString()).build());

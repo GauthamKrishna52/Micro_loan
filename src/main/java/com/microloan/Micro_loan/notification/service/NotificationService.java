@@ -31,20 +31,26 @@ public class NotificationService {
             case CONFIRMED -> "confirmed your payment";
             case DISPUTED -> "disputed your payment";
         };
-        notifyUser(byRecipient ? tx.getPayer() : tx.getRecipient(), tx.getId(), "Activity",
-                (byRecipient ? tx.getRecipient() : tx.getPayer()).getName() + " " + action
-                + " · " + tx.getCurrency() + " " + tx.getAmount().toPlainString());
+        User actor = byRecipient ? tx.getRecipient() : tx.getPayer();
+        User owner = byRecipient ? tx.getPayer() : tx.getRecipient();
+        String summary = actor.getName() + " " + action;
+        notifyUser(owner, tx.getId(), "Activity",
+                summary + " · " + tx.getCurrency() + " " + tx.getAmount().toPlainString(), summary);
     }
 
     public void notifyUser(User owner, UUID reference, String destination, String message) {
+        notifyUser(owner, reference, destination, message, message);
+    }
+
+    private void notifyUser(User owner, UUID reference, String destination, String message, String pushBody) {
         Notice n = new Notice();
         n.ownerId = owner.getId();
         n.referenceId = reference;
         n.destination = destination;
         n.message = message;
         notices.save(n);
-        events.publishEvent(new Push(n.ownerId, n.id, destination));
+        events.publishEvent(new Push(n.ownerId, n.id, pushBody));
     }
 
-    public record Push(UUID owner, UUID id, String destination) {}
+    public record Push(UUID owner, UUID id, String body) {}
 }
