@@ -55,3 +55,41 @@ The API rebuilds older balance snapshots on demand. Pending shared repayments an
 ## Secret rotation
 
 The old local database password and sample JWT signing key have been removed from `application.properties`. If either value was ever committed or shared, changing the current file is not enough: rotate the database password and deploy a new JWT key. Replacing the JWT key invalidates all current access tokens.
+
+## Optional phone discovery
+
+Set PHONE_LOOKUP_SECRET on Render to a dedicated random value (generate with
+`openssl rand -hex 32`). Use the same value on every instance and retain it
+across deployments. Missing, blank or short values (under 32 characters)
+disable new phone claims and valid number lookups with HTTP 503. Other features
+continue to work. Hibernate schema update creates the user_phone table.
+Only a keyed lookup digest and last four digits are retained for each linked
+number. Changing the key requires a planned reset and re-entry of numbers,
+since the original digits cannot be recovered. Keep request body logging off.
+
+All routes below require the existing Owe access token.
+
+- PUT /api/users/phone accepts `{"phoneNumber":"9876543210","discoverable":true}`.
+  Omitting discoverable defaults to false on a new or changed number and
+  preserves the choice on an unchanged number. A conflicting claim returns 409.
+- GET /api/users/phone returns lastFour (null if absent), discoverable and verified.
+- PATCH /api/users/discoverability accepts `{"discoverable":false}`.
+- DELETE /api/users/phone removes the number and releases the claim.
+- POST /api/users/contacts/match accepts `{"phoneNumbers":["9876543210"]}`.
+  Send up to 500 numbers per batch, without names. Local mobile numbers assume
+  India. Use international +country-code format elsewhere. Invalid entries
+  are ignored. Results include index (first zero-based input position), id,
+  name, username and verified. Join locally by index. Filter existing connections
+  and pending requests by id when rendering suggestions. Clear local matches
+  when access is revoked or the account changes.
+
+Numbers are self-reported. Anyone can claim an unused number. Show the Owe
+username alongside the saved contact name. Never treat a match as proof of
+identity, authorization, or account recovery. Discovery does not create a
+connection. Each account has 5,000 units per UTC hour per running instance.
+Each lookup costs one unit per input with a minimum of 50. A phone claim
+costs 250. The limit resets on restart and is not shared across replicas.
+
+Run the phone API tests from the backend directory with
+`./mvnw -Dspring.profiles.active=h2 -Dtest=PhoneApiTests test` in a shell
+without datasource environment overrides. H2 is a test-only dependency.

@@ -35,7 +35,9 @@ class TransactionApiTests extends ApiTest {
                 Map.of("amount", new BigDecimal(amount))), status);
     }
 
-    @Test void requestToConfirmationUpdatesHistoryAndBalances() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void requestToConfirmationUpdatesHistoryAndBalances(boolean acceptFirst) throws Exception {
         var request = requestLoan();
         String path = ROOT + "/" + request.get("id").asText();
         assertEquals("REQUESTED", request.get("status").asText());
@@ -45,7 +47,9 @@ class TransactionApiTests extends ApiTest {
         assertEquals(borrower.getId().toString(), request.get("recipientId").asText());
         assertEquals(1, call(lender, get(ROOT + "/requests/incoming"), 200).size());
         assertEquals(1, call(borrower, get(ROOT + "/requests/outgoing"), 200).size());
-        assertEquals("ACCEPTED", call(lender, post(path + "/accept"), 200).get("status").asText());
+        if (acceptFirst) {
+            assertEquals("ACCEPTED", call(lender, post(path + "/accept"), 200).get("status").asText());
+        }
         assertEquals("REPORTED_PAID", call(lender, post(path + "/report-paid"), 200).get("status").asText());
         assertTrue(call(borrower, get("/api/balances"), 200).get("currencies").isEmpty());
         call(borrower, post(path + "/confirm"), 200);
@@ -58,6 +62,31 @@ class TransactionApiTests extends ApiTest {
         String path = ROOT + "/" + requestLoan().get("id").asText();
         assertEquals("DECLINED", call(lender, post(path + "/decline"), 200).get("status").asText());
         call(lender, post(path + "/accept"), 409);
+        call(lender, post(path + "/report-paid"), 409);
+    }
+
+    @Test void directReportNotifiesBorrowerOnceAndPreventsConflictingActions() throws Exception {
+        String id = requestLoan().get("id").asText();
+        String path = ROOT + "/" + id;
+        call(borrower, post(path + "/report-paid"), 403);
+        call(lender, post(path + "/report-paid"), 200);
+        call(lender, post(path + "/report-paid"), 409);
+        call(lender, post(path + "/accept"), 409);
+        call(lender, post(path + "/decline"), 409);
+        call(lender, post(path + "/confirm"), 403);
+        assertTrue(call(lender, get(ROOT + "/requests/incoming"), 200).isEmpty());
+        assertTrue(call(borrower, get(ROOT + "/requests/outgoing"), 200).isEmpty());
+        var items = call(borrower, get("/api/notifications"), 200).get("items");
+        int notices = 0;
+        for (var item : items) {
+            if (id.equals(item.path("referenceId").asText())) {
+                notices++;
+                assertTrue(item.get("message").asText().contains("reported a payment for you to confirm"));
+            }
+        }
+        assertEquals(1, notices);
+        assertEquals("DISPUTED", call(borrower, post(path + "/dispute"), 200).get("status").asText());
+        assertTrue(call(borrower, get("/api/balances"), 200).get("currencies").isEmpty());
     }
 
     @Test void disputedOfflinePaymentDoesNotCreateDebt() throws Exception {
@@ -78,10 +107,10 @@ class TransactionApiTests extends ApiTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"report-paid", "confirm", "dispute"})
+    @ValueSource(strings = {"confirm", "dispute"})
     void cannotSkipRequiredSteps(String action) throws Exception {
         String id = requestLoan().get("id").asText();
-        call(action.equals("report-paid") ? lender : borrower, post(ROOT + "/{id}/{action}", id, action), 409);
+        call(borrower, post(ROOT + "/{id}/{action}", id, action), 409);
     }
 
     @ParameterizedTest

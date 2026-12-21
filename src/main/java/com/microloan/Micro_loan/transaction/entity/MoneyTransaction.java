@@ -15,6 +15,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -28,6 +29,39 @@ public class MoneyTransaction {
     @Id
     @GeneratedValue
     private UUID id;
+
+    public enum ImportSource { SCREENSHOT, SHARED_RECEIPT }
+
+    @Column(name = "payment_reference", unique = true, length = 64)
+    private String paymentReference;
+
+    @Column(name = "payment_date")
+    private LocalDate paymentDate;
+
+    @Column(name = "reported_by_user_id")
+    private UUID reportedByUserId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "import_source", length = 20)
+    private ImportSource importSource;
+
+    @Column(name = "recipient_acknowledged")
+    private Boolean recipientAcknowledged;
+
+    public void recordImport(UUID reporter, String reference, LocalDate date, ImportSource source) {
+        reportedByUserId = reporter;
+        paymentReference = reference;
+        paymentDate = date;
+        importSource = source;
+        recipientAcknowledged = recipient.getId().equals(reporter);
+    }
+
+    public String getPaymentReference() { return paymentReference; }
+    public LocalDate getPaymentDate() { return paymentDate; }
+    public UUID getReportedByUserId() { return reportedByUserId; }
+    public ImportSource getImportSource() { return importSource; }
+    public boolean isRecipientReporter() { return Boolean.TRUE.equals(recipientAcknowledged); }
+    public User confirmationUser() { return isRecipientReporter() ? payer : recipient; }
 
     @Column(name = "loan_id")
     private UUID loanId;

@@ -97,7 +97,11 @@ public class MoneyTransactionService {
     public MoneyTransaction reportPaid(String email, UUID transactionId) {
         MoneyTransaction transaction = findTransaction(transactionId);
         requireParticipantEmail(transaction.getPayer(), email, "Only the payer can report this payment as sent");
-        requireStatus(transaction, MoneyTransaction.Status.ACCEPTED);
+        // Older clients can still accept first. New clients report payment directly.
+        if (transaction.getStatus() != MoneyTransaction.Status.REQUESTED
+                && transaction.getStatus() != MoneyTransaction.Status.ACCEPTED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This request is no longer awaiting payment");
+        }
         transaction.setStatus(MoneyTransaction.Status.REPORTED_PAID);
         MoneyTransaction saved = transactionRepository.save(transaction);
         notifications.payment(saved);
@@ -155,7 +159,7 @@ public class MoneyTransactionService {
     public MoneyTransaction confirm(String email, UUID transactionId) {
         balanceSnapshotService.lockBalances();
         MoneyTransaction transaction = findTransaction(transactionId);
-        requireParticipantEmail(transaction.getRecipient(), email, "Only the recipient can confirm receipt");
+        requireParticipantEmail(transaction.confirmationUser(), email, "Only the other participant can confirm");
         requireStatus(transaction, MoneyTransaction.Status.REPORTED_PAID);
         transaction.setStatus(MoneyTransaction.Status.CONFIRMED);
         MoneyTransaction confirmed = transactionRepository.save(transaction);
@@ -171,7 +175,7 @@ public class MoneyTransactionService {
     public MoneyTransaction dispute(String email, UUID transactionId) {
         balanceSnapshotService.lockBalances();
         MoneyTransaction transaction = findTransaction(transactionId);
-        requireParticipantEmail(transaction.getRecipient(), email, "Only the recipient can dispute this payment");
+        requireParticipantEmail(transaction.confirmationUser(), email, "Only the other participant can dispute");
         requireStatus(transaction, MoneyTransaction.Status.REPORTED_PAID);
         transaction.setStatus(MoneyTransaction.Status.DISPUTED);
         MoneyTransaction saved = transactionRepository.save(transaction);
@@ -189,6 +193,11 @@ public class MoneyTransactionService {
 
     private MoneyTransaction create(User payer, User recipient, BigDecimal amount, String currency, String note,
                                     boolean incognito, Origin origin, MoneyTransaction.Status status, UUID loanId, boolean settlement) {
+        return saveReport(prepare(payer, recipient, amount, currency, note, incognito, origin, status, loanId, settlement));
+    }
+
+    MoneyTransaction prepare(User payer, User recipient, BigDecimal amount, String currency, String note,
+                             boolean incognito, Origin origin, MoneyTransaction.Status status, UUID loanId, boolean settlement) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0 || amount.scale() > 2) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Amount must be positive with at most 2 decimal places");
         }
@@ -204,13 +213,17 @@ public class MoneyTransactionService {
         transaction.setVisibility(incognito ? Visibility.INCOGNITO : Visibility.SHARED);
         transaction.setOrigin(origin);
         transaction.setStatus(status);
+        return transaction;
+    }
+
+    MoneyTransaction saveReport(MoneyTransaction transaction) {
         MoneyTransaction saved = transactionRepository.save(transaction);
         notifications.payment(saved);
         refreshReservation(saved);
         return saved;
     }
 
-    private void ensureConnected(User first, User second) {
+    void ensureConnected(User first, User second) {
         if (first.getId().equals(second.getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A transaction must be between two different users");
         }
