@@ -14,6 +14,11 @@ import org.springframework.data.repository.query.Param;
 
 public interface MoneyTransactionRepository extends JpaRepository<MoneyTransaction, UUID> {
 
+    boolean existsByPaymentReference(String reference);
+
+    List<MoneyTransaction> findByPayer_IdAndRecipient_IdAndCurrencyAndStatusIn(
+            UUID payer, UUID recipient, String currency, Set<Status> statuses);
+
     interface DirectNetBalance {
         String getCurrency();
         BigDecimal getNetAmount();

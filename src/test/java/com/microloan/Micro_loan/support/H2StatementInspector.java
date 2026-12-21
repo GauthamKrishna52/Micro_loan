@@ -12,7 +12,7 @@ public class H2StatementInspector implements StatementInspector {
                     .replace("AS UUID) UNION ", "AS UUID), CAST('' AS VARCHAR) UNION ALL ")
                     .replace("END FROM connection_request", "END, n.visited || n.user_id FROM connection_request")
                     .replace(") SELECT user_id FROM network",
-                            " AND LOCATE(CAST(n.user_id AS VARCHAR), n.visited) = 0) SELECT DISTINCT user_id FROM network");
+                            " AND LOCATE(CAST(n.user_id AS VARCHAR), n.visited) = 0) SELECT DISTINCT CAST(user_id AS VARCHAR) FROM network");
         }
         // H2 accepts ON CONFLICT without the target. This table has only its primary key.
         return sql.replace("insert into balance_refresh_lock (id) values (1) on conflict (id) do nothing",

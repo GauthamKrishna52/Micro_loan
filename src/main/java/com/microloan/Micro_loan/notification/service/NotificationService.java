@@ -31,6 +31,15 @@ public class NotificationService {
             case CONFIRMED -> "confirmed your payment";
             case DISPUTED -> "disputed your payment";
         };
+        if (tx.isRecipientReporter()) {
+            byRecipient = tx.getStatus() == MoneyTransaction.Status.REPORTED_PAID;
+            action = switch (tx.getStatus()) {
+                case REPORTED_PAID -> "reported receiving money from you. Confirm or dispute";
+                case CONFIRMED -> "confirmed sending your payment";
+                case DISPUTED -> "disputed your receipt report";
+                default -> action;
+            };
+        }
         User actor = byRecipient ? tx.getRecipient() : tx.getPayer();
         User owner = byRecipient ? tx.getPayer() : tx.getRecipient();
         String summary = actor.getName() + " " + action;

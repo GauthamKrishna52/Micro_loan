@@ -135,6 +135,37 @@ public class BalanceSnapshotService {
 
     private void rebuildComponent(Set<UUID> componentIds) {
         if (componentIds.isEmpty()) return;
+        var personalCurrencies = calculateComponent(componentIds);
+        String calculatedAt = Instant.now().toString();
+        Map<UUID, BalanceSnapshot> existingSnapshots = snapshotRepository.findAllByUserIdIn(componentIds).stream()
+                .collect(Collectors.toMap(BalanceSnapshot::getUserId, snapshot -> snapshot));
+        List<BalanceSnapshot> snapshots = new ArrayList<>();
+        for (UUID memberId : personalCurrencies.keySet()) {
+            BalanceResponse response = new BalanceResponse(memberId, calculatedAt,
+                    personalCurrencies.getOrDefault(memberId, List.of()));
+            BalanceSnapshot snapshot = existingSnapshots.getOrDefault(memberId, new BalanceSnapshot());
+            snapshot.setUserId(memberId);
+            snapshot.setSnapshotJson(serialize(response));
+            snapshots.add(snapshot);
+        }
+        snapshotRepository.saveAll(snapshots);
+    }
+
+    // Preview must never create a snapshot or acquire a write lock on a cache miss.
+    @Transactional(readOnly = true)
+    public BalanceResponse previewBalance(UUID userId) {
+        var snapshot = snapshotRepository.findByUserId(userId)
+                .filter(s -> s.getSnapshotJson().startsWith("{\"settlementVersion\":" + SETTLEMENT_VERSION + ","));
+        BalanceResponse shared = snapshot.map(s -> deserialize(s.getSnapshotJson())).orElseGet(() -> {
+            var ids = new LinkedHashSet<>(connectionRepository.findConnectedUserIds(userId));
+            ids.add(userId);
+            return new BalanceResponse(userId, Instant.now().toString(), calculateComponent(ids).get(userId));
+        });
+        return PrivateBalances.include(shared, transactionRepository.findPersonalEntries(userId, Visibility.INCOGNITO,
+                Set.of(Status.CONFIRMED, Status.REPORTED_PAID)));
+    }
+
+    private Map<UUID, List<CurrencyBalance>> calculateComponent(Set<UUID> componentIds) {
         Map<UUID, User> members = userRepository.findAllById(componentIds).stream()
                 .collect(Collectors.toMap(User::getId, user -> user));
         List<MoneyTransaction> includedTransactions = transactionRepository.findNetworkTransactions(
@@ -200,19 +231,7 @@ public class BalanceSnapshotService {
             }
         }
 
-        String calculatedAt = Instant.now().toString();
-        Map<UUID, BalanceSnapshot> existingSnapshots = snapshotRepository.findAllByUserIdIn(componentIds).stream()
-                .collect(Collectors.toMap(BalanceSnapshot::getUserId, snapshot -> snapshot));
-        List<BalanceSnapshot> snapshots = new ArrayList<>();
-        for (UUID memberId : members.keySet()) {
-            BalanceResponse response = new BalanceResponse(memberId, calculatedAt,
-                    personalCurrencies.getOrDefault(memberId, List.of()));
-            BalanceSnapshot snapshot = existingSnapshots.getOrDefault(memberId, new BalanceSnapshot());
-            snapshot.setUserId(memberId);
-            snapshot.setSnapshotJson(serialize(response));
-            snapshots.add(snapshot);
-        }
-        snapshotRepository.saveAll(snapshots);
+        return personalCurrencies;
     }
 
     private IncludedTransaction toIncludedTransaction(MoneyTransaction transaction, UUID memberId,
