@@ -97,7 +97,11 @@ public class MoneyTransactionService {
     public MoneyTransaction reportPaid(String email, UUID transactionId) {
         MoneyTransaction transaction = findTransaction(transactionId);
         requireParticipantEmail(transaction.getPayer(), email, "Only the payer can report this payment as sent");
-        requireStatus(transaction, MoneyTransaction.Status.ACCEPTED);
+        // Older clients can still accept first. New clients report payment directly.
+        if (transaction.getStatus() != MoneyTransaction.Status.REQUESTED
+                && transaction.getStatus() != MoneyTransaction.Status.ACCEPTED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This request is no longer awaiting payment");
+        }
         transaction.setStatus(MoneyTransaction.Status.REPORTED_PAID);
         MoneyTransaction saved = transactionRepository.save(transaction);
         notifications.payment(saved);
