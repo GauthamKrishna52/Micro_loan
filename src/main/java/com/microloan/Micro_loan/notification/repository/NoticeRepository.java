@@ -9,6 +9,6 @@ public interface NoticeRepository extends JpaRepository<Notice, UUID> {
     long countByOwnerIdAndReadAtIsNull(UUID owner);
     Optional<Notice> findByIdAndOwnerId(UUID id, UUID owner);
     @org.springframework.data.jpa.repository.Modifying
-    @org.springframework.data.jpa.repository.Query("update Notice n set n.readAt = CURRENT_TIMESTAMP where n.ownerId = ?1 and n.readAt is null")
+    @org.springframework.data.jpa.repository.Query("update Notice n set n.readAt = instant where n.ownerId = ?1 and n.readAt is null")
     void markAll(UUID owner);
 }
