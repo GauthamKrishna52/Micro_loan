@@ -63,7 +63,7 @@ public class PaymentImportService {
         if (!review.canSubmit() || !input.previewId().equals(review.previewId())) {
             throw conflict("Review the latest payment details before submitting");
         }
-        if (!review.possibleDuplicates().isEmpty() && !input.acknowledgeDuplicate()) {
+        if (!review.possibleDuplicates().isEmpty() && !Boolean.TRUE.equals(input.acknowledgeDuplicate())) {
             throw conflict("Check for an existing payment first");
         }
 

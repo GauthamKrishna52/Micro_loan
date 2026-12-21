@@ -19,7 +19,7 @@ public record PaymentImportRequest(
         UUID requestId,
         UUID loanId,
         @Size(max = 64) String previewId,
-        boolean acknowledgeDuplicate) {
+        Boolean acknowledgeDuplicate) {
     public enum Direction { SENT, RECEIVED }
     public enum PaymentStatus { SUCCESS, FAILED, PENDING, UNKNOWN }
 }
