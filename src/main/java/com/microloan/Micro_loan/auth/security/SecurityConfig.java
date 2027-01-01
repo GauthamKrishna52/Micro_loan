@@ -29,6 +29,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(ar -> ar
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(
+                                "/health",
                                 "/api/auth/register",
                                 "/api/auth/login",
                                 "/api/auth/google",

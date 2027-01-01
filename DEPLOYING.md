@@ -27,6 +27,21 @@ The API runs as a Docker web service and connects to a separate Render Postgres 
 
 Use Render's internal Postgres host because the API and database are in the same region. Build the JDBC URL from that host, port, and database name; do not paste Render's `postgres://` connection string directly into `SPRING_DATASOURCE_URL`.
 
+## Neon compute usage and uptime monitoring
+
+When using Neon instead of Render Postgres, configure the JDBC URL with the
+Neon host, database name and required SSL settings. The application uses an
+on-demand HikariCP pool: no minimum idle connections, no periodic keepalive
+queries, and idle connections are eligible for removal after 60 seconds.
+This allows the database to suspend when there is no activity.
+
+Point UptimeRobot at `GET https://<service>.onrender.com/health`.
+It returns HTTP 200 without querying PostgreSQL or authenticating a user.
+This is a liveness check only; it does not indicate database availability.
+Avoid monitoring a database-backed endpoint if the aim is to allow Neon to
+sleep. If a database quota is exhausted, wait for access to be restored
+before redeploying: Spring Boot still requires database access at startup.
+
 ## Local development
 
 Copy `.env.example` to `.env`, enter your local database password, and generate a local `JWT_SECRET`. Spring Boot does not automatically load `.env`; export the values before launching the app or add them to your IDE run configuration. `.env` is ignored by Git.
